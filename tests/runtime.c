@@ -33,6 +33,35 @@ int get_random(uint8_t *buffer, uint16_t length) {
     return 0;
 }
 
+// Print a test label to the QEMU UART.
+void print_test_line(const char *text) {
+    volatile uint8_t *uart = (volatile uint8_t *)0x10000000;
+    while (*text != '\0') {
+        *uart = (uint8_t)*text++;
+    }
+    *uart = '\n';
+}
+
+// Print a decimal test total after its label.
+void print_test_total(const char *label, uint32_t count) {
+    volatile uint8_t *uart = (volatile uint8_t *)0x10000000;
+    uint8_t digits[10];
+    size_t size = 0;
+    while (*label != '\0') {
+        *uart = (uint8_t)*label++;
+    }
+    *uart = ':';
+    *uart = ' ';
+    do {
+        digits[size++] = (uint8_t)('0' + count % 10);
+        count /= 10;
+    } while (count != 0);
+    while (size > 0) {
+        *uart = digits[--size];
+    }
+    *uart = '\n';
+}
+
 // Print a fixed-width hexadecimal instruction count to the QEMU UART.
 void print_count(uint32_t count) {
     volatile uint8_t *uart = (volatile uint8_t *)0x10000000;

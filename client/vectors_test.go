@@ -45,8 +45,10 @@ func TestWycheproof(t *testing.T) {
 	for i, spec := range curves {
 		for _, raw := range []bool{false, true} {
 			name := "ecdsa_" + names[i]
+			encoding := "DER"
 			if raw {
 				name += "_p1363"
+				encoding = "P1363"
 			}
 			t.Run(name, func(t *testing.T) {
 				var groups []struct {
@@ -60,6 +62,7 @@ func TestWycheproof(t *testing.T) {
 				if len(groups) == 0 {
 					t.Fatal("empty fixture")
 				}
+				var valid, invalid int
 				for _, group := range groups {
 					x, y := elliptic.Unmarshal(spec.curve, hexBytes(t, group.Key))
 					if x == nil {
@@ -70,6 +73,11 @@ func TestWycheproof(t *testing.T) {
 						t.Fatal(err)
 					}
 					for _, vector := range group.Tests {
+						if vector.Result == "valid" {
+							valid++
+						} else {
+							invalid++
+						}
 						t.Run(fmt.Sprint(vector.TCID), func(t *testing.T) {
 							h := spec.hash.New()
 							h.Write(hexBytes(t, vector.Msg))
@@ -96,6 +104,8 @@ func TestWycheproof(t *testing.T) {
 						})
 					}
 				}
+				t.Logf("TEST SUMMARY: PASS Go / Wycheproof %s %s: %d cases (%d valid signatures accepted, %d intentionally invalid signatures rejected)",
+					spec.name, encoding, valid+invalid, valid, invalid)
 			})
 		}
 	}
@@ -111,10 +121,16 @@ func TestNISTCAVP(t *testing.T) {
 	if len(vectors) == 0 {
 		t.Fatal("empty fixture")
 	}
+	var points, signatures int
 	for _, spec := range curves {
 		for _, vector := range vectors {
 			if vector.Curve != spec.name {
 				continue
+			}
+			if vector.PointOnly {
+				points++
+			} else {
+				signatures++
 			}
 			t.Run(vector.Name, func(t *testing.T) {
 				x, y := hexInt(t, vector.X), hexInt(t, vector.Y)
@@ -149,4 +165,6 @@ func TestNISTCAVP(t *testing.T) {
 			})
 		}
 	}
+	t.Logf("TEST SUMMARY: PASS Go / NIST CAVP: %d signature checks (SigVer and SigGen), %d public-point checks (PKV)",
+		signatures, points)
 }

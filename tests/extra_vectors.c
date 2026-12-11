@@ -1,10 +1,12 @@
 // Additional known-answer tests for the signer's BearSSL backend.
 #include "ecdsa.h"
+#include "test_log.h"
 
 #ifndef __riscv
 #include <stdio.h>
 #else
 void print_count(uint32_t count);
+void print_test_total(const char *label, uint32_t count);
 #endif
 
 struct point_vector {
@@ -88,8 +90,12 @@ static int failed(const char *name, size_t index) {
 // Check every imported public point and deterministic signature.
 int main(void) {
     uint8_t scalar[SCALAR_MAX];
+    uint32_t rfc_cases = 0;
+    uint32_t nist_points = 0;
     for (size_t i = 0; i < sizeof(extra_points) / sizeof(extra_points[0]); i++) {
         const struct point_vector *vector = &extra_points[i];
+        TEST_LOG(vector->name);
+        nist_points += vector->name[0] == 'K';
         const struct curve *curve = get_curve(vector->curve_id);
         decode(scalar, vector->scalar, curve->scalar_size);
         const br_ec_private_key key = {curve->id, scalar, curve->scalar_size};
@@ -99,6 +105,8 @@ int main(void) {
     }
     for (size_t i = 0; i < sizeof(extra_signatures) / sizeof(extra_signatures[0]); i++) {
         const struct signing_vector *vector = &extra_signatures[i];
+        TEST_LOG(vector->name);
+        rfc_cases += vector->name[0] == 'R';
         const struct curve *curve = get_curve(vector->curve_id);
         uint8_t digest[DIGEST_MAX];
         uint8_t signature[2 * SCALAR_MAX];
@@ -111,5 +119,19 @@ int main(void) {
             return failed(vector->name, i + 1 + sizeof(extra_points) / sizeof(extra_points[0]));
         }
     }
+    const uint32_t point_cases = sizeof(extra_points) / sizeof(extra_points[0]);
+    const uint32_t signature_cases = sizeof(extra_signatures) / sizeof(extra_signatures[0]);
+#ifdef __riscv
+    print_test_total("PASS BearSSL / RFC 6979 test: key and signature cases", rfc_cases);
+    print_test_total("PASS BearSSL / NIST ACVP DetECDSA: key and signature cases", signature_cases - rfc_cases);
+    print_test_total("PASS BearSSL / NIST CAVP KeyPair: public points", nist_points);
+    print_test_total("PASS BearSSL / NIST CAVP SigGen: public points", point_cases - nist_points);
+#else
+    printf("PASS BearSSL / RFC 6979 test: %u public keys and %u signatures\n", rfc_cases, rfc_cases);
+    printf("PASS BearSSL / NIST ACVP DetECDSA: %u public keys and %u signatures\n",
+           signature_cases - rfc_cases, signature_cases - rfc_cases);
+    printf("PASS BearSSL / NIST CAVP: %u KeyPair public points, %u SigGen public points\n",
+           nist_points, point_cases - nist_points);
+#endif
     return 0;
 }

@@ -33,6 +33,10 @@ BEAR_BACKEND := signer/ecdsa.c signer/fixed_base.c $(BEAR_SRC)
 BEAR_HEADERS := signer/ecdsa.h build/comb_tables.h $(wildcard $(BEAR)/inc/*.h) \
  $(BEAR)/src/config.h $(BEAR)/src/inner.h
 BASE_SOURCE := $(BEAR)/src/ec/ec_prime_i31.c
+ifeq ($(VERBOSE),1)
+TEST_SUFFIX := -verbose
+TEST_FLAGS := -DTEST_VERBOSE
+endif
 QEMU_ARGS := -machine virt -cpu rv32,m=false,zmmul=true -icount shift=0,align=off,sleep=off \
  -bios none -display none -serial stdio -monitor none -kernel
 
@@ -47,6 +51,7 @@ help:
 	  '  test             Run host cryptographic and client tests.' \
 	  '  test-rv32        Check both libraries and measure instructions and stack in QEMU.' \
 	  '  test-client      Run NIST CAVP and Wycheproof verification tests in Go.' \
+	  '  VERBOSE=1        Show individual test cases for host and QEMU tests.' \
 	  '  hardware-client  Build the TKey client.' \
 	  '  test-device      Load the app, touch once, and verify CURVE (default P-384).' \
 	  '  clean            Remove local build outputs.' \
@@ -69,46 +74,53 @@ build/tkey-ecdsa-signer.bin: build/tkey-ecdsa-signer.elf
 verify-checksum: build/tkey-ecdsa-signer.bin tkey-ecdsa-signer.bin.sha256
 	shasum -a 256 -c tkey-ecdsa-signer.bin.sha256
 
-build/bear-test: tests/vectors.c $(BEAR_BACKEND) tests/vectors.h $(BEAR_HEADERS) $(BASE_SOURCE) | build
-	$(HOST_CC) $(CFLAGS_COMMON) -Wall -Wextra $(BEAR_FLAGS) $(filter-out $(BASE_SOURCE),$(filter %.c,$^)) -o $@
+build/bear-test$(TEST_SUFFIX): tests/vectors.c $(BEAR_BACKEND) tests/vectors.h $(BEAR_HEADERS) $(BASE_SOURCE) tests/test_log.h | build
+	@$(HOST_CC) $(CFLAGS_COMMON) $(TEST_FLAGS) -Wall -Wextra $(BEAR_FLAGS) $(filter-out $(BASE_SOURCE),$(filter %.c,$^)) -o $@
 
-build/bear-extra-test: tests/extra_vectors.c tests/extra_vectors.h $(BEAR_BACKEND) $(BEAR_HEADERS) $(BASE_SOURCE) | build
-	$(HOST_CC) $(CFLAGS_COMMON) -Wall -Wextra $(BEAR_FLAGS) $(filter-out $(BASE_SOURCE),$(filter %.c,$^)) -o $@
+build/bear-extra-test$(TEST_SUFFIX): tests/extra_vectors.c tests/extra_vectors.h $(BEAR_BACKEND) $(BEAR_HEADERS) $(BASE_SOURCE) tests/test_log.h | build
+	@$(HOST_CC) $(CFLAGS_COMMON) $(TEST_FLAGS) -Wall -Wextra $(BEAR_FLAGS) $(filter-out $(BASE_SOURCE),$(filter %.c,$^)) -o $@
 
-build/fixed-base-test: tests/fixed_base_test.c $(BEAR_BACKEND) $(BEAR_HEADERS) $(BASE_SOURCE) | build
-	$(HOST_CC) $(CFLAGS_COMMON) -Wall -Wextra $(BEAR_FLAGS) $(filter-out $(BASE_SOURCE),$(filter %.c,$^)) -o $@
+build/fixed-base-test$(TEST_SUFFIX): tests/fixed_base_test.c $(BEAR_BACKEND) $(BEAR_HEADERS) $(BASE_SOURCE) tests/test_log.h | build
+	@$(HOST_CC) $(CFLAGS_COMMON) $(TEST_FLAGS) -Wall -Wextra $(BEAR_FLAGS) $(filter-out $(BASE_SOURCE),$(filter %.c,$^)) -o $@
 
-build/libecc-test: tests/vectors.c $(LIBECC_SRC) $(LIBECC)/src/external_deps/rand.c $(LIBECC)/src/external_deps/print.c tests/vectors.h | build
-	$(HOST_CC) $(CFLAGS_COMMON) $(LIBECC_FLAGS) -DWITH_STDLIB $(filter %.c,$^) -o $@
+build/libecc-test$(TEST_SUFFIX): tests/vectors.c $(LIBECC_SRC) $(LIBECC)/src/external_deps/rand.c $(LIBECC)/src/external_deps/print.c tests/vectors.h tests/test_log.h | build
+	@$(HOST_CC) $(CFLAGS_COMMON) $(TEST_FLAGS) $(LIBECC_FLAGS) -DWITH_STDLIB $(filter %.c,$^) -o $@
 
-test: build/bear-test build/bear-extra-test build/libecc-test build/fixed-base-test test-client
-	./build/bear-test
-	./build/bear-extra-test
-	./build/libecc-test
-	./build/fixed-base-test
-	@printf '%s\n' 'Both libraries passed the P-256, P-384 and P-521 RFC 6979 vectors.'
+test: build/bear-test$(TEST_SUFFIX) build/bear-extra-test$(TEST_SUFFIX) build/libecc-test$(TEST_SUFFIX) build/fixed-base-test$(TEST_SUFFIX) test-client
+	@./build/bear-test$(TEST_SUFFIX)
+	@./build/bear-extra-test$(TEST_SUFFIX)
+	@./build/libecc-test$(TEST_SUFFIX)
+	@./build/fixed-base-test$(TEST_SUFFIX)
 
-build/bear-rv32.elf: tests/start.S tests/runtime.c tests/vectors.c signer/memory.c $(BEAR_BACKEND) tests/vectors.h $(BEAR_HEADERS) $(BASE_SOURCE) | build
-	$(RVCC) $(CFLAGS_COMMON) $(BEAR_RV_OPT) $(BEAR_FLAGS) $(RVLINK) $(RV_TEST_ARCH) -Wl,-Ttext=0x80000000 $(filter-out $(BASE_SOURCE),$(filter %.c %.S,$^)) -o $@
+build/bear-rv32$(TEST_SUFFIX).elf: tests/start.S tests/runtime.c tests/vectors.c signer/memory.c $(BEAR_BACKEND) tests/vectors.h $(BEAR_HEADERS) $(BASE_SOURCE) tests/test_log.h | build
+	@$(RVCC) $(CFLAGS_COMMON) $(TEST_FLAGS) $(BEAR_RV_OPT) $(BEAR_FLAGS) $(RVLINK) $(RV_TEST_ARCH) -Wl,-Ttext=0x80000000 $(filter-out $(BASE_SOURCE),$(filter %.c %.S,$^)) -o $@
 
-build/bear-extra-rv32.elf: tests/start.S tests/runtime.c tests/extra_vectors.c tests/extra_vectors.h signer/memory.c $(BEAR_BACKEND) $(BEAR_HEADERS) $(BASE_SOURCE) | build
-	$(RVCC) $(CFLAGS_COMMON) $(BEAR_RV_OPT) $(BEAR_FLAGS) $(RVLINK) $(RV_TEST_ARCH) -Wl,-Ttext=0x80000000 $(filter-out $(BASE_SOURCE),$(filter %.c %.S,$^)) -o $@
+build/bear-extra-rv32$(TEST_SUFFIX).elf: tests/start.S tests/runtime.c tests/extra_vectors.c tests/extra_vectors.h signer/memory.c $(BEAR_BACKEND) $(BEAR_HEADERS) $(BASE_SOURCE) tests/test_log.h | build
+	@$(RVCC) $(CFLAGS_COMMON) $(TEST_FLAGS) $(BEAR_RV_OPT) $(BEAR_FLAGS) $(RVLINK) $(RV_TEST_ARCH) -Wl,-Ttext=0x80000000 $(filter-out $(BASE_SOURCE),$(filter %.c %.S,$^)) -o $@
 
-build/libecc-rv32.elf: tests/start.S tests/runtime.c tests/vectors.c $(LIBECC_SRC) tests/vectors.h | build
-	$(RVCC) $(CFLAGS_COMMON) -Itests/compat $(LIBECC_FLAGS) $(RVLINK) $(RV_TEST_ARCH) -Wl,-Ttext=0x80000000 $(filter %.c %.S,$^) -o $@
+build/libecc-rv32$(TEST_SUFFIX).elf: tests/start.S tests/runtime.c tests/vectors.c $(LIBECC_SRC) tests/vectors.h tests/test_log.h | build
+	@$(RVCC) $(CFLAGS_COMMON) $(TEST_FLAGS) -Itests/compat $(LIBECC_FLAGS) $(RVLINK) $(RV_TEST_ARCH) -Wl,-Ttext=0x80000000 $(filter %.c %.S,$^) -o $@
 
-test-rv32: build/bear-rv32.elf build/bear-extra-rv32.elf build/libecc-rv32.elf
+test-rv32: build/bear-rv32$(TEST_SUFFIX).elf build/bear-extra-rv32$(TEST_SUFFIX).elf build/libecc-rv32$(TEST_SUFFIX).elf
 	@printf '%s\n' 'Hex counts in curve order P-256, P-384, P-521. Each run ends with peak observed stack bytes.'
 	@printf '%s\n' 'BearSSL (public key then signing per curve):'
-	$(QEMU) $(QEMU_ARGS) build/bear-rv32.elf
+	@$(QEMU) $(QEMU_ARGS) build/bear-rv32$(TEST_SUFFIX).elf
 	@printf '%s\n' 'libecc (32-bit words, signing only):'
-	$(QEMU) $(QEMU_ARGS) build/libecc-rv32.elf
+	@$(QEMU) $(QEMU_ARGS) build/libecc-rv32$(TEST_SUFFIX).elf
 
 	@printf '%s\n' 'Additional BearSSL RFC 6979 and NIST vectors (final hex value is stack bytes):'
-	$(QEMU) $(QEMU_ARGS) build/bear-extra-rv32.elf
+	@$(QEMU) $(QEMU_ARGS) build/bear-extra-rv32$(TEST_SUFFIX).elf
 
-test-client:
-	cd client && $(GO) test ./...
+test-client: | build
+ifeq ($(VERBOSE),1)
+	@cd client && $(GO) test -v -count=1 ./...
+else
+	@log=$$(mktemp build/client-tests.XXXXXXXX); \
+	  trap 'rm -f "$$log"' EXIT; \
+	  if (cd client && $(GO) test -v -count=1 ./...) > "$$log" 2>&1; then \
+	    awk '/TEST SUMMARY: / {sub(/^.*TEST SUMMARY: /, ""); print}' "$$log"; \
+	  else cat "$$log"; exit 1; fi
+endif
 
 hardware-client: | build
 	cd client && $(GO) build -o ../build/tkey-ecdsa-sign .

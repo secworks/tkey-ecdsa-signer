@@ -8,6 +8,12 @@
 #include "ecdsa.h"
 #endif
 
+#include "test_log.h"
+
+#ifndef __riscv
+#include <stdio.h>
+#endif
+
 struct vector {
     const char *scalar;
     const char *x;
@@ -115,11 +121,28 @@ static int check(size_t index) {
 
 // Run all three vectors and return a curve and stage-specific failure code.
 int main(void) {
+#ifdef TEST_VERBOSE
+    static const char *const labels[] = {
+        "RFC 6979 P-256/SHA-256 (sample)",
+        "RFC 6979 P-384/SHA-384 (sample)",
+        "RFC 6979 P-521/SHA-512 (sample)",
+    };
+#endif
     for (size_t index = 0; index < sizeof(vectors) / sizeof(vectors[0]); index++) {
+        TEST_LOG(labels[index]);
         const int result = check(index);
         if (result != 0) {
             return (int)(10 * (index + 1)) + result;
         }
     }
+#ifndef __riscv
+#ifdef LIBECC_TEST
+    const char *backend = "libecc";
+#else
+    const char *backend = "BearSSL";
+#endif
+    printf("PASS %s / RFC 6979 sample: %zu public keys and %zu signatures (P-256, P-384, P-521)\n",
+           backend, sizeof(vectors) / sizeof(vectors[0]), sizeof(vectors) / sizeof(vectors[0]));
+#endif
     return 0;
 }
