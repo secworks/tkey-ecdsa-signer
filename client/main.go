@@ -112,12 +112,35 @@ func (s *signer) publicKey(spec curveSpec) (*ecdsa.PublicKey, error) {
 		return nil, err
 	}
 	width := (spec.curve.Params().BitSize + 7) / 8
-	x, y := elliptic.UnmarshalCompressed(spec.curve, reply[:1+width])
+	key, err := decodePublicKey(spec.curve, reply[:1+width])
+	if err != nil {
+		return nil, err
+	}
+	s.printTiming(spec.name, "public key", reply[1+width:1+width+4])
+	return key, nil
+}
+
+// decodePublicKey validates the compressed SEC 1 point returned by the device.
+func decodePublicKey(curve elliptic.Curve, point []byte) (*ecdsa.PublicKey, error) {
+	x, y := elliptic.UnmarshalCompressed(curve, point)
 	if x == nil {
 		return nil, errors.New("invalid device public key")
 	}
-	s.printTiming(spec.name, "public key", reply[1+width:1+width+4])
-	return &ecdsa.PublicKey{Curve: spec.curve, X: x, Y: y}, nil
+	return &ecdsa.PublicKey{Curve: curve, X: x, Y: y}, nil
+}
+
+// verifyRawSignature checks fixed-width r || s and encodes a valid signature as DER.
+func verifyRawSignature(key *ecdsa.PublicKey, digest, signature []byte) ([]byte, error) {
+	width := (key.Curve.Params().BitSize + 7) / 8
+	if len(signature) != 2*width {
+		return nil, errors.New("invalid device signature length")
+	}
+	r := new(big.Int).SetBytes(signature[:width])
+	s := new(big.Int).SetBytes(signature[width:])
+	if !ecdsa.Verify(key, digest, r, s) {
+		return nil, errors.New("device signature failed verification")
+	}
+	return asn1.Marshal(struct{ R, S *big.Int }{r, s})
 }
 
 // sign requests a touch-authorized signature and verifies it before returning DER.
@@ -138,13 +161,15 @@ func (s *signer) sign(spec curveSpec, digest []byte, key *ecdsa.PublicKey) ([]by
 		return nil, err
 	}
 	width := (spec.curve.Params().BitSize + 7) / 8
-	r := new(big.Int).SetBytes(first[:width])
-	sComponent := new(big.Int).SetBytes(second[:width])
-	if !ecdsa.Verify(key, digest, r, sComponent) {
-		return nil, errors.New("device signature failed verification")
+	signature := make([]byte, 2*width)
+	copy(signature[:width], first[:width])
+	copy(signature[width:], second[:width])
+	der, err := verifyRawSignature(key, digest, signature)
+	if err != nil {
+		return nil, err
 	}
 	s.printTiming(spec.name, "signing", second[width:width+4])
-	return asn1.Marshal(struct{ R, S *big.Int }{r, sComponent})
+	return der, nil
 }
 
 // hashFile streams a file through the selected curve's hash function.
