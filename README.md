@@ -48,14 +48,14 @@ The app uses the loader, framing, and touch approach from the sibling project, a
 ## Performance
 
 Measured cycles:
-| RV32/QEMU retired instructions | Original generic i31 | Optimised BearSSL | libecc |
-| --- | ---: | ---: | ---: |
-| P-256 public key | 18,609,327 | 5,317,303 | |
-| P-256 signing | 20,461,303 | 7,103,075 | 90,492,249 |
-| P-384 public key | 46,618,179 | 10,573,126 | |
-| P-384 signing | 51,631,872 | 15,540,894 | 210,868,407 |
-| P-521 public key | 97,497,588 | 22,468,703 | |
-| P-521 signing | 107,991,583 | 33,010,990 | 466,152,421 |
+| RV32/QEMU retired instructions | Original generic i31 | Optimised BearSSL |
+| --- | ---: | ---: |
+| P-256 public key | 18,609,327 | 5,317,303 |
+| P-256 signing | 20,461,303 | 7,103,075 |
+| P-384 public key | 46,618,179 | 10,573,126 |
+| P-384 signing | 51,631,872 | 15,540,894 |
+| P-521 public key | 97,497,588 | 22,468,703 |
+| P-521 signing | 107,991,583 | 33,010,990 |
 
 
 Measured performance on a Tkey device running at 18 MHz:
