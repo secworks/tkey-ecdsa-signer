@@ -18,6 +18,7 @@ import (
 	"log"
 	"math/big"
 	"os"
+	"strings"
 
 	"github.com/tillitis/tkeyclient"
 )
@@ -186,8 +187,14 @@ func hashFile(path string, algorithm crypto.Hash) ([]byte, error) {
 	return hash.Sum(nil), nil
 }
 
+// signerUSS encodes the signing purpose and curve before the optional raw USS.
+func signerUSS(spec curveSpec, userUSS []byte) []byte {
+	curve := strings.ToLower(strings.ReplaceAll(spec.name, "-", ""))
+	return append([]byte("tkey-ecdsa-signer:v1:"+curve+"\x00"), userUSS...)
+}
+
 // run loads the app when the firmware loader is active and services one CLI operation.
-func run(device *tkeyclient.TillitisKey, app string, spec curveSpec, inputPath string, testDevice bool) error {
+func run(device *tkeyclient.TillitisKey, app string, spec curveSpec, inputPath string, testDevice bool, ussFile string) error {
 	loader, err := device.FirmwareActive()
 	if err != nil {
 		return err
@@ -196,7 +203,26 @@ func run(device *tkeyclient.TillitisKey, app string, spec curveSpec, inputPath s
 		return errors.New("unplug and reconnect the TKey to start the test in loader mode")
 	}
 	if loader {
-		if err := device.LoadAppFromFile(app, nil); err != nil {
+		if spec.id == 0 {
+			spec = curves[1] // Default to P-384 for a freshly loaded app.
+		}
+		var userUSS []byte
+		switch ussFile {
+		case "":
+		case "-":
+			userUSS, err = io.ReadAll(os.Stdin)
+		default:
+			userUSS, err = os.ReadFile(ussFile)
+		}
+		if err != nil {
+			clear(userUSS)
+			return fmt.Errorf("read USS: %w", err)
+		}
+		uss := signerUSS(spec, userUSS)
+		clear(userUSS)
+		err = device.LoadAppFromFile(app, uss)
+		clear(uss)
+		if err != nil {
 			return err
 		}
 	}
@@ -262,6 +288,7 @@ func main() {
 	curve := flag.String("curve", "", "select the curve when unselected (default P-384)")
 	publicOnly := flag.Bool("public-key-only", false, "write the PEM public key to stdout")
 	testDevice := flag.Bool("test-device", false, "load the app and touch-test the selected curve")
+	ussFile := flag.String("uss-file", "", "append raw USS bytes at app load (FILE or - for stdin)")
 	flag.Parse()
 
 	var spec curveSpec
@@ -286,7 +313,7 @@ func main() {
 	if err := device.Connect(*port, tkeyclient.NoRemoteClose()); err != nil {
 		log.Fatal(err)
 	}
-	err := run(device, *app, spec, flag.Arg(0), *testDevice)
+	err := run(device, *app, spec, flag.Arg(0), *testDevice, *ussFile)
 	closeErr := device.Close()
 	if err := errors.Join(err, closeErr); err != nil {
 		log.Fatal(err)
