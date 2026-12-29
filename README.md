@@ -101,11 +101,42 @@ firmware inputs, including any user-supplied secret.
 The generated The signature is ASN.1 DER and the public key is in PEM
 format. Pass `-port` to select the TKey's serial device.
 
+### Signer identity and USS
+
+The client constructs a USS prefix to separate file-signing identities
+from SSH identities that use the same device app. Each curve has its
+own prefix. P-384 is the default.
+
+| Curve | USS prefix |
+| --- | --- |
+| P-256 | `tkey-ecdsa-signer:v1:p256` |
+| P-384 | `tkey-ecdsa-signer:v1:p384` |
+| P-521 | `tkey-ecdsa-signer:v1:p521` |
+
+When loading the app, the client library hashes the prefix, one NUL byte
+(`0x00`), and any user USS bytes with BLAKE2s and sends the digest to the
+firmware. Use `-uss-file FILE` to append raw bytes from a file, or
+`-uss-file -` to read them from stdin. With no user USS, the prefix and
+NUL byte alone are used.
+
+A running app continues to use its existing curve and signing key.
+To change the curve or USS, or to apply the prefix after loading with
+an older client, unplug and reconnect the TKey before loading the app
+again.
+
 ## Build
 
-Put Clang, LLD, `llvm-ar`, `llvm-objcopy` and Python 3.8 or later on
-PATH. The client also requires Go 1.25 or newer. From a fresh
-checkout:
+The reference device binary is reproduced with LLVM 23.1.8. Put Clang,
+LLD, `llvm-ar` and `llvm-objcopy` from that release on PATH, along with
+Python 3.8 or later. Clang and LLD must use the same LLVM version for
+the device build, which uses LTO. On macOS with Homebrew's versioned
+LLVM and LLD installed, select them before building:
+
+```sh
+export PATH="$(brew --prefix llvm@23)/bin:$(brew --prefix lld@23)/bin:$PATH"
+```
+
+The client also requires Go 1.25 or newer. From a fresh checkout:
 
 ```sh
 ./build.sh

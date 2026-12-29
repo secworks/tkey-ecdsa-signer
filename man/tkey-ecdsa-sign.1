@@ -1,0 +1,82 @@
+.Dd December 21, 2026
+.Dt TKEY-ECDSA-SIGN 1
+.Os
+.Sh NAME
+.Nm tkey-ecdsa-sign
+.Nd sign files with ECDSA on a Tillitis TKey
+.Sh SYNOPSIS
+.Nm
+.Op Fl app Ar file
+.Op Fl curve Ar curve
+.Op Fl port Ar path
+.Op Fl uss-file Ar file
+.Ar input
+.Nm
+.Op Fl app Ar file
+.Op Fl curve Ar curve
+.Op Fl port Ar path
+.Op Fl uss-file Ar file
+.Fl public-key-only
+.Nm
+.Op Fl app Ar file
+.Op Fl curve Ar curve
+.Op Fl port Ar path
+.Op Fl uss-file Ar file
+.Fl test-device
+.Sh DESCRIPTION
+.Nm
+loads the ECDSA device app onto a TKey.
+The client can reuse a compatible app already running on the TKey
+with its selected curve.
+Signing requires a physical touch and writes an ASN.1 DER signature
+to standard output.
+.Bl -tag -width Ds
+.It Fl app Ar file
+Device app binary.
+The default is
+.Pa build/tkey-ecdsa-signer.bin .
+.It Fl curve Ar curve
+Select P-256, P-384, or P-521.
+Without this option, the client uses the running app's selected curve.
+The default for an app without a selected curve is P-384.
+.It Fl port Ar path
+Select a serial port.
+The client detects the TKey automatically by default.
+.It Fl public-key-only
+Print the selected public key in PEM format.
+.It Fl test-device
+Sign a test message and verify the signature.
+This option requires the TKey to start in firmware loader mode.
+.It Fl uss-file Ar file
+Append the raw bytes of
+.Ar file
+to the USS prefix when loading the device app.
+Use
+.Sq -
+to read from standard input.
+Trailing newlines and embedded NUL bytes are preserved.
+.El
+.Sh USS PREFIX
+The client uses a USS prefix to separate file-signing identities
+from SSH identities produced by the same device app.
+Each curve has its own prefix.
+.Bl -bullet -compact
+.It
+P-256 uses
+.Li tkey-ecdsa-signer:v1:p256 .
+.It
+P-384 uses
+.Li tkey-ecdsa-signer:v1:p384 .
+.It
+P-521 uses
+.Li tkey-ecdsa-signer:v1:p521 .
+.El
+.Pp
+The client computes a BLAKE2s digest of the prefix, one NUL byte,
+and any user USS bytes.
+The client reads the user USS and sends the digest only when loading
+the device app. It sends a digest even when no user USS was supplied.
+To change the USS or select another curve, unplug and reconnect
+the TKey before loading the app again.
+TKey firmware uses the digest, the device app measurement, and its
+device secret to derive the CDI.
